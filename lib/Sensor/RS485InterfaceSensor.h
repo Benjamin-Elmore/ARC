@@ -16,7 +16,7 @@ class RS485InterfaceSensor {
         virtual uint8_t getID() = 0;
         virtual esp_err_t registerSensor() = 0;
         virtual bool getReadings(Vec3<uint16_t>& readings) = 0;
-        virtual bool setSensorType(SensorUtils::SensorConfig preconfig) = 0;
+        virtual void setSensorType(SensorUtils::SensorConfig preconfig) = 0;
 
         virtual esp_err_t setOffsets(std::array<Vec3<uint16_t>, MAX_OFFSET_VECTOR_COUNT> offsetArr) = 0;
         virtual esp_err_t reboot() = 0;

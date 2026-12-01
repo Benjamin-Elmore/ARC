@@ -1,0 +1,5 @@
+{
+    // PlatformIO generates c_cpp_properties.json for Microsoft's C/C++ engine.
+    // Re-enable it here: the STM32Cube clangd extension turns it off globally.
+    "C_Cpp.intelliSenseEngine": "default"
+}

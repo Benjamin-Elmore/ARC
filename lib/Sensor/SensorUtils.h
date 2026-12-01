@@ -25,7 +25,7 @@ namespace SensorUtils {
     using FunctionCallback = void(*)(Sensor<N>&);
     using EspErrorFunctionCallback = esp_err_t(*)();
     template <std::size_t N>
-    using ReadFuncCallback = void(*)(Sensor<N>&, LockGuard&);
+    using LockedFuncCallback = void(*)(Sensor<N>&, LockGuard&);
 
     typedef enum {
         SENSOR_OK = 0,            // Operation completed successfully.

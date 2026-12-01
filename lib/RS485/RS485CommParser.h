@@ -46,12 +46,7 @@ inline bool RS485Comm::parseResetStart() {
 
         if (this->_registryMap.contains(_sensorIDS[i])) {
             // Set the sensor type for the ARC sensor
-            bool result = (_registryMap.at(_sensorIDS[i]))->setSensorType(static_cast<SensorUtils::SensorConfig>(sensorType));
-            
-            if (!result) {
-                // Return an error state
-                return false;
-            }
+            _registryMap.at(_sensorIDS[i])->setSensorType(static_cast<SensorUtils::SensorConfig>(sensorType));
         }
     }
     return true;
