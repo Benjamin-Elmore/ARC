@@ -137,9 +137,9 @@ namespace OpticalSensor {
             return;
         }
 
-        const uint16_t x = static_cast<int16_t>(i2cUtils::convertTo16Bits(&rawData[0]));
-        const uint16_t y = static_cast<int16_t>(i2cUtils::convertTo16Bits(&rawData[2]));
-        const uint16_t h = static_cast<int16_t>(i2cUtils::convertTo16Bits(&rawData[4]));
+        const uint16_t x = i2cUtils::convertTo16Bits(&rawData[0]);
+        const uint16_t y = i2cUtils::convertTo16Bits(&rawData[2]);
+        const uint16_t h = i2cUtils::convertTo16Bits(&rawData[4]);
 
         sensor.setReadings(Vec3<uint16_t>({x, y, h}));
     }
