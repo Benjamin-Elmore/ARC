@@ -171,6 +171,16 @@ class Sensor : public RS485InterfaceSensor {
                 return SensorUtils::SENSOR_ERR_FUNC_CALL;
             }
 
+            // Register Sensor on the RS485Comm, even if it fails later. Ensures later
+            // calls for it don't fail the full system
+            const esp_err_t regStatus = this->registerSensor();
+
+            if (regStatus != ESP_OK) {
+                this->_status = SensorUtils::SENSOR_ERR_IO;
+                this->fullStopFAIL();
+                return SensorUtils::SENSOR_ERR_IO;
+            }
+
             if (_status != SensorUtils::SENSOR_ERR_NOT_READY &&
                 _status != SensorUtils::SENSOR_OK) {
                 return _status;
@@ -182,7 +192,7 @@ class Sensor : public RS485InterfaceSensor {
                 return _status;
             }
 
-            for (;;) {
+            for (;;) {    
                 LockGuard lock(_sensorCommBusI2C.getMutex());
                 if (!lock.isMutexLocked()) {
                     vTaskDelay(pdMS_TO_TICKS(LOCK_FAIL_DELAY));
@@ -202,8 +212,6 @@ class Sensor : public RS485InterfaceSensor {
                         return _status;
                     }
                 }
-
-                
 
                 const esp_err_t muxStatus = _sensorCommBusI2C.selectMuxChannel(getName(), lock);
                 if (muxStatus != ESP_OK) {
@@ -228,16 +236,7 @@ class Sensor : public RS485InterfaceSensor {
                 break; // Release the bus lock before creating the task.
             }
 
-            // Register Sensor on the RS485Comm
-            const esp_err_t regStatus = this->registerSensor();
-
-            if (regStatus != ESP_OK) {
-                this->_status = SensorUtils::SENSOR_ERR_IO;
-                this->fullStopFAIL();
-                return SensorUtils::SENSOR_ERR_IO;
-            }
-
-            // The sensor has been registered for RS485
+            // Setup succeeded; mark OK before the task can report errors
             this->_status = SensorUtils::SENSOR_OK;
 
             // Create the RTOS Task and store it in taskObject
@@ -258,6 +257,7 @@ class Sensor : public RS485InterfaceSensor {
                 return SensorUtils::SENSOR_ERR_FAULT;
             }
 
+            // Setup is done
             this->_setupRan = true;
 
             return SensorUtils::SENSOR_OK;
@@ -421,6 +421,7 @@ class Sensor : public RS485InterfaceSensor {
         }
 
         void setStatus(SensorUtils::sensor_status_t status) { this->_status = status; }
+        SensorUtils::sensor_status_t getStatus() { return this->_status.load(); }
 
         // GETTERS
 

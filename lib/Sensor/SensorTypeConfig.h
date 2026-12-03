@@ -20,6 +20,7 @@ namespace SensorTypeConfig {
 
         switch (type) {
             case SensorUtils::SensorConfig::TEMPERATURE:
+                // NO SETUP
                 TemperatureSensor::addTemperatureOffsets(sensor);           // Offsets
                 sensor.setReadFunction(TemperatureSensor::readTemperature); // Read Function
                 break;
@@ -27,7 +28,7 @@ namespace SensorTypeConfig {
             case SensorUtils::SensorConfig::OPTICAL:
                 OpticalSensor::addOpticalOffsets(sensor);               // Offsets
                 sensor.appendSetupFunc(OpticalSensor::setupOptical);    // Setup Function
-                sensor.setReadFunction(OpticalSensor::readOptical);     // Read Func
+                sensor.setReadFunction(OpticalSensor::readOptical);     // Read Function
                 break;
 
             case SensorUtils::SensorConfig::NONE:
