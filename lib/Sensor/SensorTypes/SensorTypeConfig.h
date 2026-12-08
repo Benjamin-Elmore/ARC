@@ -3,8 +3,8 @@
 #include "RS485Utils.h"
 #include "SensorUtils.h"
 
-#include "SensorTypes/Optical.h"
-#include "SensorTypes/Temperature.h"
+#include "Optical.h"
+#include "Temperature.h"
 
 namespace SensorTypeConfig {
 

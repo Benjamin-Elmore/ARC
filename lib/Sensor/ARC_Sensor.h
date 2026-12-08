@@ -24,7 +24,7 @@
 #include "RS485Comm.h"
 #include "RS485InterfaceSensor.h"
 #include "RS485Instance.h"
-#include "SensorTypeConfig.h"
+#include "SensorTypes/SensorTypeConfig.h"
 
 // MAXIMUM VALUES PER SENSOR
 #ifndef SENSOR_MAX_FILTERS
