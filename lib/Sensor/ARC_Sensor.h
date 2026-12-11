@@ -181,8 +181,17 @@ class Sensor : public RS485InterfaceSensor {
                 return SensorUtils::SENSOR_ERR_IO;
             }
 
-            if (_status != SensorUtils::SENSOR_ERR_NOT_READY &&
-                _status != SensorUtils::SENSOR_OK) {
+            if (
+                _type == SensorUtils::SensorConfig::NONE &&
+                _status == SensorUtils::SENSOR_ERR_NO_READER
+            ) {
+                _status = SensorUtils::SENSOR_ERR_NOT_READY;
+            }
+
+            if (
+                _status != SensorUtils::SENSOR_ERR_NOT_READY &&
+                _status != SensorUtils::SENSOR_OK
+            ) {
                 return _status;
             }
 
@@ -213,17 +222,8 @@ class Sensor : public RS485InterfaceSensor {
                     }
                 }
 
-                const esp_err_t muxStatus = _sensorCommBusI2C.selectMuxChannel(getName(), lock);
-                if (muxStatus != ESP_OK) {
-                    _sensorCommBusI2C.removeSensorFromBus(this->getName(), lock);
-                    _status = SensorUtils::SENSOR_ERR_IO;
-
+                if (runTypeSetup(lock) == SensorUtils::SENSOR_ERR_IO) {
                     return _status;
-                }
-
-                for (const LockedFuncCallback function : _setupFuncs) {
-                    // Execute the setup functions
-                    function(*this, lock);
                 }
 
                 // Check the status of the sensor after running custom
@@ -267,11 +267,51 @@ class Sensor : public RS485InterfaceSensor {
             _stopRequested.store(true);
         }
 
+        SensorUtils::sensor_status_t runTypeSetup(LockGuard& lock) {
+            const esp_err_t muxStatus = _sensorCommBusI2C.selectMuxChannel(getName(), lock);
+            if (muxStatus != ESP_OK) {
+                _status = SensorUtils::SENSOR_ERR_IO;
+
+                return _status;
+            }
+
+            for (const LockedFuncCallback function : _setupFuncs) {
+                // Execute the setup functions
+                function(*this, lock);
+            }
+
+            return _status;
+        }
+
         void setSensorType(SensorUtils::SensorConfig config) override {
             // Set the type of sensor and add the relevant values needed.
 
+            if (this->_type == config) { return; }
+
+            // Get the mutex, because we are accessing the read function.
+            // This access hardware, so its a viable use of the lockguard.
+            LockGuard lock(this->_sensorCommBusI2C.getMutex());
+
+            this->_setupFuncs.clear();
+            this->_defaultOffsetValues.clear();
+            this->_appendedOffsets.clear();
+            this->_readFunction = nullptr;
+    
             this->setSensorTypeWoOffset(config);
             SensorTypeConfig::addTypeData(*this, config);
+
+
+            if (_setupRan && lock.isMutexLocked()) {
+                _status = SensorUtils::SENSOR_ERR_NOT_READY;
+                runTypeSetup(lock);
+                if (_status == SensorUtils::SENSOR_ERR_NOT_READY) {
+                    _status = SensorUtils::SENSOR_OK;
+                }
+
+                ESP_LOGI("Sensor", "%s: type %u set over RS485, setup: %s",
+                         getName().data(), static_cast<unsigned>(config),
+                         SensorUtils::sensor_status_str(this->_status.load()));
+            }
         }
 
         bool setSensorTypeWoOffset(SensorUtils::SensorConfig config) {
@@ -532,8 +572,11 @@ class Sensor : public RS485InterfaceSensor {
             portENTER_CRITICAL(&_readingMux);
             _reading = reading;
             _validPacket = true;
-            auto expected = SensorUtils::SENSOR_ERR_NOT_READY;
-            _status.compare_exchange_strong(expected, SensorUtils::SENSOR_OK);
+
+            if (_status == SensorUtils::SENSOR_ERR_IO || _status == SensorUtils::SENSOR_ERR_NOT_READY) {
+                _status = SensorUtils::SENSOR_OK;
+            }
+
             portEXIT_CRITICAL(&_readingMux);
         }
 

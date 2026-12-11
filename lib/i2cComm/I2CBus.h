@@ -215,6 +215,7 @@ public:
         sensorConfig.dev_addr_length = I2C_ADDR_BIT_LEN_7;
         sensorConfig.device_address = i2cAddress;
         sensorConfig.scl_speed_hz = 100000;
+        sensorConfig.scl_wait_us = 20000;   // 20 ms
 
         esp_err_t addConfigStatus = i2c_master_bus_add_device(
             this->_busHandle,                                   // Bus handle
