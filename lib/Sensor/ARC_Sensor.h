@@ -24,7 +24,7 @@
 #include "RS485Comm.h"
 #include "RS485InterfaceSensor.h"
 #include "RS485Instance.h"
-#include "SensorOffsetConfig.h"
+#include "SensorTypes/SensorTypeConfig.h"
 
 // MAXIMUM VALUES PER SENSOR
 #ifndef SENSOR_MAX_FILTERS
@@ -56,7 +56,7 @@ template <size_t N>
 class Sensor : public RS485InterfaceSensor {
     public:
         using FunctionCallback = SensorUtils::FunctionCallback<N>;
-        using ReadFuncCallback = SensorUtils::ReadFuncCallback<N>;
+        using LockedFuncCallback = SensorUtils::LockedFuncCallback<N>;
 
         // CONSTRUCTOR:
         // Establish the fields for the sensor to be accessed later
@@ -71,18 +71,16 @@ class Sensor : public RS485InterfaceSensor {
                 SensorUtils::SensorConfig sensorType = SensorUtils::SensorConfig::NONE,         // SENSOR PRECONFIG
                 uint8_t muxChannel = SensorUtils::UNUSED_MUX,                                   // MUX CHANNEL
                 uint8_t priority = DEFAULT_PRIORITY,                                            // SENSOR TASK PRIORITY
-                std::initializer_list <FunctionCallback> appendedOnSetup = {},                  // STARTUP FUNCTIONS
+                std::initializer_list <LockedFuncCallback> appendedOnSetup = {},                // STARTUP FUNCTIONS
                 std::initializer_list<FunctionCallback> appendedOnLoop = {},                    // LOOP FUNCTIONS
                 std::initializer_list<SensorUtils::AppendedMethod<N>> appendedMethods = {},     // APPENDED METHODS
                 std::initializer_list<SensorUtils::AppendedVariable> appendedVariables = {},    // APPENDED VARIABLES
                 std::initializer_list<SensorUtils::AppendedOffset> appendedOffsets = {},        // APPENDED OFFSETS
-                ReadFuncCallback sensorReadFunction = NULL,                                     // READ FUNCTION
-                uint8_t offsetMemReg = SensorUtils::UNUSED_OFFSET_REG                           // MEM REG FOR OFFSETS
+                LockedFuncCallback sensorReadFunction = NULL                                    // READ FUNCTION
             )
             : _name(name == nullptr ? "" : name),
               _outputReadings(printReadings),
               _sensorID(deviceID),
-              _offsetMemReg(offsetMemReg),
               _devAddrI2C(deviceAddrI2C),
               _sensorCommBusI2C(sensorCommBus),
               _muxChannel(muxChannel),
@@ -92,7 +90,8 @@ class Sensor : public RS485InterfaceSensor {
             // SET SENSOR TYPE
             // Offsets are added and type is changed
             if (sensorType != SensorUtils::SensorConfig::NONE) {
-                this->setSensorType(sensorType);
+                // Set the sensor type
+                setSensorType(sensorType);
             }
 
             // SETUP AND LOOP SETUP
@@ -104,7 +103,7 @@ class Sensor : public RS485InterfaceSensor {
                     // Too many sensors in the setup
                     this->_status = SensorUtils::SENSOR_ERR_ARG;
                 } else {
-                    for (const FunctionCallback func : appendedOnSetup) {
+                    for (const LockedFuncCallback func : appendedOnSetup) {
                         appendSetupFunc(func);
                     }
                 }
@@ -172,8 +171,27 @@ class Sensor : public RS485InterfaceSensor {
                 return SensorUtils::SENSOR_ERR_FUNC_CALL;
             }
 
-            if (_status != SensorUtils::SENSOR_ERR_NOT_READY &&
-                _status != SensorUtils::SENSOR_OK) {
+            // Register Sensor on the RS485Comm, even if it fails later. Ensures later
+            // calls for it don't fail the full system
+            const esp_err_t regStatus = this->registerSensor();
+
+            if (regStatus != ESP_OK) {
+                this->_status = SensorUtils::SENSOR_ERR_IO;
+                this->fullStopFAIL();
+                return SensorUtils::SENSOR_ERR_IO;
+            }
+
+            if (
+                _type == SensorUtils::SensorConfig::NONE &&
+                _status == SensorUtils::SENSOR_ERR_NO_READER
+            ) {
+                _status = SensorUtils::SENSOR_ERR_NOT_READY;
+            }
+
+            if (
+                _status != SensorUtils::SENSOR_ERR_NOT_READY &&
+                _status != SensorUtils::SENSOR_OK
+            ) {
                 return _status;
             }
 
@@ -183,7 +201,7 @@ class Sensor : public RS485InterfaceSensor {
                 return _status;
             }
 
-            for (;;) {
+            for (;;) {    
                 LockGuard lock(_sensorCommBusI2C.getMutex());
                 if (!lock.isMutexLocked()) {
                     vTaskDelay(pdMS_TO_TICKS(LOCK_FAIL_DELAY));
@@ -204,17 +222,9 @@ class Sensor : public RS485InterfaceSensor {
                     }
                 }
 
-                
-
-                const esp_err_t muxStatus = _sensorCommBusI2C.selectMuxChannel(getName(), lock);
-                if (muxStatus != ESP_OK) {
-                    _sensorCommBusI2C.removeSensorFromBus(this->getName(), lock);
-                    _status = SensorUtils::SENSOR_ERR_IO;
-
+                if (runTypeSetup(lock) == SensorUtils::SENSOR_ERR_IO) {
                     return _status;
                 }
-
-                executeFunctionList(_setupFuncs);
 
                 // Check the status of the sensor after running custom
                 // setup functions
@@ -226,16 +236,7 @@ class Sensor : public RS485InterfaceSensor {
                 break; // Release the bus lock before creating the task.
             }
 
-            // Register Sensor on the RS485Comm
-            const esp_err_t regStatus = this->registerSensor();
-
-            if (regStatus != ESP_OK) {
-                this->_status = SensorUtils::SENSOR_ERR_IO;
-                this->fullStopFAIL();
-                return SensorUtils::SENSOR_ERR_IO;
-            }
-
-            // The sensor has been registered for RS485
+            // Setup succeeded; mark OK before the task can report errors
             this->_status = SensorUtils::SENSOR_OK;
 
             // Create the RTOS Task and store it in taskObject
@@ -256,6 +257,7 @@ class Sensor : public RS485InterfaceSensor {
                 return SensorUtils::SENSOR_ERR_FAULT;
             }
 
+            // Setup is done
             this->_setupRan = true;
 
             return SensorUtils::SENSOR_OK;
@@ -265,24 +267,68 @@ class Sensor : public RS485InterfaceSensor {
             _stopRequested.store(true);
         }
 
-        bool setSensorType(SensorUtils::SensorConfig config) override {
+        SensorUtils::sensor_status_t runTypeSetup(LockGuard& lock) {
+            const esp_err_t muxStatus = _sensorCommBusI2C.selectMuxChannel(getName(), lock);
+            if (muxStatus != ESP_OK) {
+                _status = SensorUtils::SENSOR_ERR_IO;
+
+                return _status;
+            }
+
+            for (const LockedFuncCallback function : _setupFuncs) {
+                // Execute the setup functions
+                function(*this, lock);
+            }
+
+            return _status;
+        }
+
+        void setSensorType(SensorUtils::SensorConfig config) override {
             // Set the type of sensor and add the relevant values needed.
 
+            if (this->_type == config) { return; }
+
+            // Get the mutex, because we are accessing the read function.
+            // This access hardware, so its a viable use of the lockguard.
+            LockGuard lock(this->_sensorCommBusI2C.getMutex());
+
+            this->_setupFuncs.clear();
+            this->_defaultOffsetValues.clear();
+            this->_appendedOffsets.clear();
+            this->_readFunction = nullptr;
+    
             this->setSensorTypeWoOffset(config);
-            SensorOffsetConfig::addOffsets(*this, config);
-            return true;
+            SensorTypeConfig::addTypeData(*this, config);
+
+
+            if (_setupRan && lock.isMutexLocked()) {
+                _status = SensorUtils::SENSOR_ERR_NOT_READY;
+                runTypeSetup(lock);
+                if (_status == SensorUtils::SENSOR_ERR_NOT_READY) {
+                    _status = SensorUtils::SENSOR_OK;
+                }
+
+                ESP_LOGI("Sensor", "%s: type %u set over RS485, setup: %s",
+                         getName().data(), static_cast<unsigned>(config),
+                         SensorUtils::sensor_status_str(this->_status.load()));
+            }
         }
 
         bool setSensorTypeWoOffset(SensorUtils::SensorConfig config) {
             // Set the type of sensor on its own
 
+            // The type is already set
+            if (this->_type == config) { return false; }
+
             this->_type = config;
-            if (config == SensorUtils::SensorConfig::TEMPERATURE) {
-                this->_readFunction = SensorOffsetConfig::readTemperature<N>;
-                this->_offsetMemReg = 0x07;
-            }
             return true;
         }
+
+        bool setReadFunction(SensorUtils::LockedFuncCallback<N> readFunc) {
+            // Set the read function
+            this->_readFunction = readFunc;
+            return true;
+        } 
 
         void appendMethod(std::string_view functionName, FunctionCallback function) {
             // Append a method to the hash table
@@ -304,8 +350,8 @@ class Sensor : public RS485InterfaceSensor {
             
             this->_appendedMethods.emplace(functionName, function);
         }
-
         void appendOffset(
+
             std::string_view offsetName, uint16_t offset, uint8_t memRegistry,
             uint8_t packetSection, uint8_t component, SensorUtils::OffsetLayout layout
         ) {
@@ -387,7 +433,7 @@ class Sensor : public RS485InterfaceSensor {
             }
         }
 
-        void appendSetupFunc(FunctionCallback function) {
+        void appendSetupFunc(LockedFuncCallback function) {
             if (function == nullptr) {
                 _status = SensorUtils::SENSOR_ERR_ARG;
                 return;
@@ -413,6 +459,9 @@ class Sensor : public RS485InterfaceSensor {
                 this->_loopFuncs.push_back(function);
             }
         }
+
+        void setStatus(SensorUtils::sensor_status_t status) { this->_status = status; }
+        SensorUtils::sensor_status_t getStatus() { return this->_status.load(); }
 
         // GETTERS
 
@@ -523,8 +572,11 @@ class Sensor : public RS485InterfaceSensor {
             portENTER_CRITICAL(&_readingMux);
             _reading = reading;
             _validPacket = true;
-            auto expected = SensorUtils::SENSOR_ERR_NOT_READY;
-            _status.compare_exchange_strong(expected, SensorUtils::SENSOR_OK);
+
+            if (_status == SensorUtils::SENSOR_ERR_IO || _status == SensorUtils::SENSOR_ERR_NOT_READY) {
+                _status = SensorUtils::SENSOR_OK;
+            }
+
             portEXIT_CRITICAL(&_readingMux);
         }
 
@@ -554,12 +606,11 @@ class Sensor : public RS485InterfaceSensor {
         std::string _name;
         bool _outputReadings{};
 
-        ReadFuncCallback _readFunction = NULL;
+        LockedFuncCallback _readFunction = NULL;
         
         // CRITICAL DATA:
         Vec3<uint16_t> _offsets{};
         uint8_t _sensorID{};
-        uint8_t _offsetMemReg{};
         bool _validPacket{};
 
         Vec3<uint16_t> _reading{};
@@ -569,7 +620,7 @@ class Sensor : public RS485InterfaceSensor {
 
         // SETUP AND LOOP FUNCTIONS, stored in linked list
         // Pointers to the head of each function list:
-        std::list<FunctionCallback> _setupFuncs{};
+        std::list<LockedFuncCallback> _setupFuncs{};
         std::list<FunctionCallback> _loopFuncs{};
 
         //APPENDED METHODS AND VARIABLES, stored in hash tables
@@ -595,11 +646,6 @@ class Sensor : public RS485InterfaceSensor {
         }
 
         esp_err_t setHardwareOffsets(LockGuard& lock) {
-
-            if (_offsetMemReg == SensorUtils::UNUSED_OFFSET_REG) {
-                _status = SensorUtils::SENSOR_ERR_ARG;
-                return _status;
-            }
 
             // Select the mux channel
             const esp_err_t muxStatus = _sensorCommBusI2C.selectMuxChannel(this->getName(), lock);
