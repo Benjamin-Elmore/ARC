@@ -127,8 +127,10 @@ inline bool RS485Comm::parseResetEnd() {
             // the sensor
             const esp_err_t writeStatus = this->_registryMap.at(_sensorIDS[i])->setOffsets(offsetSet);
             if (writeStatus != ESP_OK) {
-                printf("Offset write failed: sensor ID %u: %s\n", _sensorIDS[i], esp_err_to_name(writeStatus));
-                return false;
+                // One unplugged or faulty sensor must not fail the reset for the
+                // others. Its reads report 0xFFFF, which is how the V5 sees it.
+                printf("Offset write failed: sensor ID %u: %s (continuing)\n", _sensorIDS[i], esp_err_to_name(writeStatus));
+                continue;
             }
             printf("Offsets applied on I2C bus: sensor ID %u, first value 0x%04X\n",
                    _sensorIDS[i], values.x);

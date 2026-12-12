@@ -705,9 +705,6 @@ class Sensor : public RS485InterfaceSensor {
                 // After each loop occurance, check the write success
                 // and return it if there is an error
                 confirmStatus(writeStatus);
-                if (writeStatus != ESP_OK) {
-                    return writeStatus;
-                }
             }
 
             return ESP_OK;
