@@ -69,10 +69,14 @@ inline bool RS485Comm::parseResetContinue() {
         const size_t base = INDEX_SENSOR_DATA + 6 * i;
 
         if (this->_registryMap.contains(_sensorIDS[i])) {
+
+            RS485InterfaceSensor* sensor = this->_registryMap.at(_sensorIDS[i]);
+
             Vec3<uint16_t> values{
-                RS485Utils::convertU16InArr(_packet, base),
-                RS485Utils::convertU16InArr(_packet, base + 2),
-                RS485Utils::convertU16InArr(_packet, base + 4)
+                // float16 offsets -> this sensor type's register counts
+                sensor->toRegister(RS485Utils::convertU16InArr(_packet, base),     0),
+                sensor->toRegister(RS485Utils::convertU16InArr(_packet, base + 2), 1),
+                sensor->toRegister(RS485Utils::convertU16InArr(_packet, base + 4), 2)
             };
 
             // Set the pending offsets within the array
@@ -101,10 +105,14 @@ inline bool RS485Comm::parseResetEnd() {
 
         const size_t base = INDEX_SENSOR_DATA + 6 * i;
         if (this->_registryMap.contains(_sensorIDS[i])) {
+
+            RS485InterfaceSensor* sensor = this->_registryMap.at(_sensorIDS[i]);
+
             Vec3<uint16_t> values{
-                RS485Utils::convertU16InArr(_packet, base),
-                RS485Utils::convertU16InArr(_packet, base + 2),
-                RS485Utils::convertU16InArr(_packet, base + 4)
+                // float16 offsets -> this sensor type's register counts
+                sensor->toRegister(RS485Utils::convertU16InArr(_packet, base),     0),
+                sensor->toRegister(RS485Utils::convertU16InArr(_packet, base + 2), 1),
+                sensor->toRegister(RS485Utils::convertU16InArr(_packet, base + 4), 2)
             };
 
             if (_currentOffsetSection >= MAX_OFFSET_VECTOR_COUNT) {

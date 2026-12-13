@@ -23,6 +23,7 @@ namespace SensorUtils {
     //STRUCTURE OF A FUNCTION CALLBACK
     template <std::size_t N>
     using FunctionCallback = void(*)(Sensor<N>&);
+    using CountConversionCallback = uint16_t(*)(uint16_t, uint8_t);
     using EspErrorFunctionCallback = esp_err_t(*)();
     template <std::size_t N>
     using LockedFuncCallback = void(*)(Sensor<N>&, LockGuard&);
@@ -67,7 +68,7 @@ namespace SensorUtils {
     };
 
     enum SensorConfig {
-        NONE,
+        NONE = 0,
         OPTICAL,
         COLOR,
         ENCODER,

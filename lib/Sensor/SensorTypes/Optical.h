@@ -2,6 +2,7 @@
 #include "SensorUtils.h"
 #include "i2cUtils.h"
 #include "Vec3.h"
+#include "Float16.h"
 
 #include "freertos/FreeRTOS.h"
 #include "esp_timer.h"
@@ -41,6 +42,48 @@
 
 
 namespace OpticalSensor {
+
+    // OTOS register scaling (SparkFun sfDevOTOS.h): signed 16-bit registers,
+    // position covers +/-10 m, heading covers +/-pi rad.
+    constexpr float COUNTS_PER_MM  = 32768.0f / 10000.0f;      // 1 count = 0.305 mm
+    constexpr float COUNTS_PER_RAD = 32768.0f / 3.14159265f;   // 1 count = 0.0055 deg
+
+    // Heading offsets arrive in degrees: degrees -> radians -> counts
+    constexpr float DEG_TO_RAD     = 3.14159265f / 180.0f;
+    constexpr float COUNTS_PER_DEG = DEG_TO_RAD * COUNTS_PER_RAD;   // = 32768 / 180
+
+    // Incoming offset: float16 from RS485 -> OTOS register value as uint16_t.
+    //   component 0/1 (X/Y) arrive in mm, component 2 (heading) in degrees.
+    //   The fraction of a count is dropped (truncated toward zero):
+    //   1.5 mm * 3.2768 = 4.9 -> 4 -> 0x0004.
+    //   NaN (the comp code's "unused") becomes UNUSED_REGISTER.
+    inline uint16_t toRegister(uint16_t float16Bits, uint8_t component) {
+        const float value = Float16::toFloat(float16Bits);
+        if (std::isnan(value)) {
+            return Float16::UNUSED_REGISTER;
+        }
+
+        const float countsPerUnit = (component == 2) ? COUNTS_PER_DEG : COUNTS_PER_MM;
+        float counts = value * countsPerUnit;
+
+        // Keep within the signed 16-bit register range before casting
+        if (counts > 32767.0f)  { counts = 32767.0f; }
+        if (counts < -32768.0f) { counts = -32768.0f; }
+
+        // Cast drops the fraction; signed count stored as uint16_t bits
+        return static_cast<uint16_t>(static_cast<int16_t>(counts));
+    }
+
+    // Outgoing reading: OTOS register value -> float16 for RS485.
+    //   component 0/1 (X/Y) go out in mm, component 2 (heading) in rad,
+    //   which is what the comp code expects.
+    //   0x0CCD = 3277 counts / 3.2768 = 1000.1 mm -> 0x63D0
+    //   0x4000 = 16384 counts / 10430.4 = 1.5708 rad -> 0x3E48
+    inline uint16_t fromRegister(uint16_t registerValue, uint8_t component) {
+        const int16_t counts = static_cast<int16_t>(registerValue);   // register is signed
+        const float countsPerUnit = (component == 2) ? COUNTS_PER_RAD : COUNTS_PER_MM;
+        return Float16::fromFloat(counts / countsPerUnit);
+    }
 
     template <std::size_t N>
     void setupOptical(Sensor<N>& sensor, LockGuard& lock) {
@@ -137,11 +180,18 @@ namespace OpticalSensor {
             return;
         }
 
+        // Raw OTOS counts (signed 16-bit, low byte first)
         const uint16_t x = i2cUtils::convertTo16Bits(&rawData[0]);
         const uint16_t y = i2cUtils::convertTo16Bits(&rawData[2]);
         const uint16_t h = i2cUtils::convertTo16Bits(&rawData[4]);
 
-        sensor.setReadings(Vec3<uint16_t>({x, y, h}));
+        // Store as float16 bits in real units: X/Y in mm, heading in rad.
+        // These go straight into the RS485 reply.
+        sensor.setReadings(Vec3<uint16_t>({
+            fromRegister(x, 0),
+            fromRegister(y, 1),
+            fromRegister(h, 2)
+        }));
     }
 
     template <std::size_t N>

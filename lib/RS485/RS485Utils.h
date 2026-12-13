@@ -4,6 +4,8 @@
 #include <array>
 #include <algorithm>
 
+#include "Float16.h"
+
 // UART1 routed to IC10 (ST3485EBDR), Brain connector J2.
 #define RS485_COMM_UART UART_NUM_1
 #ifndef UART_RTS_PIN
@@ -129,5 +131,18 @@ namespace RS485Utils {
             packet[startingIndex + i] =
                 static_cast<uint8_t>((value >> (8 * (1 - i))) & 0xFFu);
         }
+    }
+
+    // Read a float16 (2 bytes, high byte first) from the packet as a float.
+    // NaN means an unused offset or an invalid reading.
+    template <size_t S>
+    float convertF16InArr(const uint8_t (&packet)[S], const size_t startingIndex) {
+        return Float16::toFloat(convertU16InArr(packet, startingIndex));
+    }
+
+    // Write a float into the packet as a float16 (2 bytes, high byte first).
+    template <size_t S>
+    void writeF16ToArr(uint8_t (&packet)[S], const uint8_t startingIndex, const float value) {
+        writeU16ToArr(packet, startingIndex, Float16::fromFloat(value));
     }
 };

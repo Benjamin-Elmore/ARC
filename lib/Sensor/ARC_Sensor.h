@@ -57,6 +57,7 @@ class Sensor : public RS485InterfaceSensor {
     public:
         using FunctionCallback = SensorUtils::FunctionCallback<N>;
         using LockedFuncCallback = SensorUtils::LockedFuncCallback<N>;
+        using CountConversionCallback = SensorUtils::CountConversionCallback;
 
         // CONSTRUCTOR:
         // Establish the fields for the sensor to be accessed later
@@ -76,7 +77,9 @@ class Sensor : public RS485InterfaceSensor {
                 std::initializer_list<SensorUtils::AppendedMethod<N>> appendedMethods = {},     // APPENDED METHODS
                 std::initializer_list<SensorUtils::AppendedVariable> appendedVariables = {},    // APPENDED VARIABLES
                 std::initializer_list<SensorUtils::AppendedOffset> appendedOffsets = {},        // APPENDED OFFSETS
-                LockedFuncCallback sensorReadFunction = NULL                                    // READ FUNCTION
+                LockedFuncCallback sensorReadFunction = NULL,                                   // READ FUNCTION
+                CountConversionCallback toRegisterFunction = NULL,                              // TO REGISTER COUNT
+                CountConversionCallback fromRegisterFunction = NULL                             // FROM REGISTER COUNT
             )
             : _name(name == nullptr ? "" : name),
               _outputReadings(printReadings),
@@ -138,6 +141,15 @@ class Sensor : public RS485InterfaceSensor {
             } else if (this->_readFunction == NULL) {
                 this->_status = SensorUtils::SENSOR_ERR_NO_READER;
             }
+
+            if (toRegisterFunction != NULL) {
+                this->_toRegisterFunction = toRegisterFunction;
+            }
+
+            if (fromRegisterFunction != NULL) {
+                this->_fromRegisterFunction = fromRegisterFunction;
+            }
+            
 
             // Throw error with a problem for any of the key arguments
             if (_name.empty() || _sensorID == 0 || _sensorID > 15) {
@@ -296,6 +308,8 @@ class Sensor : public RS485InterfaceSensor {
             this->_defaultOffsetValues.clear();
             this->_appendedOffsets.clear();
             this->_readFunction = nullptr;
+            this->_toRegisterFunction = nullptr;
+            this->_fromRegisterFunction = nullptr;
     
             this->setSensorTypeWoOffset(config);
             SensorTypeConfig::addTypeData(*this, config);
@@ -328,7 +342,36 @@ class Sensor : public RS485InterfaceSensor {
             // Set the read function
             this->_readFunction = readFunc;
             return true;
-        } 
+        }
+
+        // Incoming offset: float16 from RS485 -> this type's register value.
+        // No converter (e.g. type NONE) gives UNUSED_OFFSETS, so the offset is skipped.
+        uint16_t toRegister(uint16_t data, uint8_t compartment) override {
+            if (this->_toRegisterFunction != NULL) {
+                return this->_toRegisterFunction(data, compartment);
+            } else {
+                return SensorUtils::UNUSED_OFFSETS;
+            }
+        }
+
+        // Outgoing reading: this type's register value -> float16 for RS485.
+        uint16_t fromRegister(uint16_t data, uint8_t compartment) override {
+            if (this->_fromRegisterFunction != NULL) {
+                return this->_fromRegisterFunction(data, compartment);
+            } else {
+                return 0xFFFF;
+            }
+        }
+
+        bool setToRegisterFunction(CountConversionCallback callback) {
+            this->_toRegisterFunction = callback;
+            return true;
+        }
+
+        bool setFromRegisterFunction(CountConversionCallback callback) {
+            this->_fromRegisterFunction = callback;
+            return true;
+        }
 
         void appendMethod(std::string_view functionName, FunctionCallback function) {
             // Append a method to the hash table
@@ -607,7 +650,9 @@ class Sensor : public RS485InterfaceSensor {
         bool _outputReadings{};
 
         LockedFuncCallback _readFunction = NULL;
-        
+        CountConversionCallback _toRegisterFunction = NULL;
+        CountConversionCallback _fromRegisterFunction = NULL;
+
         // CRITICAL DATA:
         Vec3<uint16_t> _offsets{};
         uint8_t _sensorID{};
