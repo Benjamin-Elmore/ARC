@@ -169,9 +169,11 @@ public:
             return;
         }
 
+        LockGuard lock(this->getMutex());
+
         // resetMuxes() needs both the configured GPIO and the bus mutex.
         if (N > 0 && _gpioReset != GPIO_NUM_NC) {
-            if (!this->confirmStatus(this->resetMuxes(), "setupI2CBus: reset muxes")) {
+            if (!this->confirmStatus(this->resetMuxes(lock), "setupI2CBus: reset muxes")) {
                 return;
             }
         }
@@ -330,13 +332,12 @@ public:
         return ret;
     }
 
-    esp_err_t resetMuxes() {
+    esp_err_t resetMuxes(LockGuard& lock) {
         if (N == 0 || _gpioReset == GPIO_NUM_NC) {
             confirmStatus(ESP_ERR_INVALID_ARG, "resetMuxes: no mux or RESET GPIO");
             return ESP_ERR_INVALID_ARG;
         }
 
-        LockGuard lock (this->_busMutex);
         if (lock.isMutexLocked()){
             if (!this->confirmStatus(gpio_set_level(_gpioReset, 0), "resetMuxes: set RESET low")) {
                 return _errorStatus;
@@ -365,6 +366,11 @@ public:
                     location,
                     esp_err_to_name(status)
             );
+
+            if (status == ESP_ERR_TIMEOUT || status == ESP_ERR_INVALID_STATE) {
+                // Run a full bus reset with bad data collection
+                i2c_master_bus_reset(this->_busHandle);
+            }
 
             if (this->_errorStatus == ESP_OK) {
                 this->_errorStatus = status;

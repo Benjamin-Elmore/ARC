@@ -133,6 +133,7 @@ inline bool RS485Comm::parseResetEnd() {
 
             // We have reached the end of the offsets for this sensor, give it over to
             // the sensor
+
             const esp_err_t writeStatus = this->_registryMap.at(_sensorIDS[i])->setOffsets(offsetSet);
             if (writeStatus != ESP_OK) {
                 // One unplugged or faulty sensor must not fail the reset for the
@@ -142,6 +143,9 @@ inline bool RS485Comm::parseResetEnd() {
             }
             printf("Offsets applied on I2C bus: sensor ID %u, first value 0x%04X\n",
                    _sensorIDS[i], values.x);
+
+            // Reset the optical sensor, since offsets have now been applied
+            _registryMap.at(_sensorIDS[i])->reset();
         }
     }
 

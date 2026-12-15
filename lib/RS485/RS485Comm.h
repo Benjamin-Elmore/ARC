@@ -76,7 +76,7 @@ public:
         }
 
         if (sensor == nullptr) { return ESP_ERR_INVALID_ARG; }
-        const uint8_t id = sensor->getMuxChannelI2C();
+        const uint8_t id = sensor->getID();
         if (id == 0 || id > 15) {
             return ESP_ERR_INVALID_ARG;
         }
@@ -92,7 +92,7 @@ public:
         }
 
         if (sensor == nullptr) { return ESP_ERR_INVALID_ARG; }
-        const uint8_t id = sensor->getMuxChannelI2C();
+        const uint8_t id = sensor->getID();
         if (id == 0 || id > 15) {
             return ESP_ERR_INVALID_ARG;
         }

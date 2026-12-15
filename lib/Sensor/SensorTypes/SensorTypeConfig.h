@@ -31,6 +31,7 @@ namespace SensorTypeConfig {
                 OpticalSensor::addOpticalOffsets(sensor);               // Offsets
                 sensor.appendSetupFunc(OpticalSensor::setupOptical);    // Setup Function
                 sensor.setReadFunction(OpticalSensor::readOptical);     // Read Function
+                sensor.setResetFunction(OpticalSensor::resetTracking);
                 sensor.setToRegisterFunction(OpticalSensor::toRegister);
                 sensor.setFromRegisterFunction(OpticalSensor::fromRegister);
                 break;

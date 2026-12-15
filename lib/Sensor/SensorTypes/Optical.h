@@ -86,6 +86,40 @@ namespace OpticalSensor {
     }
 
     template <std::size_t N>
+    bool calibrateImu(Sensor<N>& sensor, LockGuard& lock) {
+        // Remove the gyro and accelerometer bias (~612 ms for 255 samples).
+        // The robot must be flat and still. Sets the status and returns false on failure.
+        if (sensor.writeDeviceRegister(OTOS_CALIB, IMU_CALIB_SAMPLE_SIZE, lock) != ESP_OK) {
+            sensor.setStatus(SensorUtils::SENSOR_ERR_IO);
+            return false;
+        }
+
+        // 3ms delay
+        esp_rom_delay_us(3000);
+
+        const int64_t maxTime = esp_timer_get_time() + IMU_CALIB_TIMEOUT;
+        uint8_t remainingSamples = IMU_CALIB_SAMPLE_SIZE;
+
+        while (remainingSamples != 0){ // Stops when remaining is 0
+            // Have we reached the deadline
+            if (esp_timer_get_time() > maxTime) {
+                sensor.setStatus(SensorUtils::SENSOR_ERR_TIMEOUT);
+                return false;
+            }
+
+            // 10 ms delay, lets other tasks run
+            vTaskDelay(1);
+
+            // Check the number of remaining samples for calibration
+            if (sensor.readDeviceRegister(OTOS_CALIB, &remainingSamples, 1, lock) != ESP_OK){
+                sensor.setStatus(SensorUtils::SENSOR_ERR_IO);
+                return false;
+            }
+        }
+        return true;
+    }
+
+    template <std::size_t N>
     void setupOptical(Sensor<N>& sensor, LockGuard& lock) {
         // Setup the optical sensor, running IMU calibration for the optical
 
@@ -122,36 +156,6 @@ namespace OpticalSensor {
             return;
         }
 
-        // Calibrate the IMU. The robot needs to stay still for this
-        esp_err_t status = sensor.writeDeviceRegister(OTOS_CALIB, IMU_CALIB_SAMPLE_SIZE, lock);
-        if (status != ESP_OK) {
-            sensor.setStatus(SensorUtils::SENSOR_ERR_IO);
-            return;
-        }
-
-        // 3ms delay
-        esp_rom_delay_us(3000);
-
-        const int64_t maxTime = esp_timer_get_time() + IMU_CALIB_TIMEOUT;
-        uint8_t remainingSamples = IMU_CALIB_SAMPLE_SIZE;
-
-        while (remainingSamples != 0){ // Stops when remaining is 0
-            // Have we reached the deadline
-            if (esp_timer_get_time() > maxTime) {
-                sensor.setStatus(SensorUtils::SENSOR_ERR_TIMEOUT);
-                return;
-            }
-
-            // 10 ms delay, lets other tasks run
-            vTaskDelay(1);
-
-            // Check the number of remaining samples for calibration
-            if (sensor.readDeviceRegister(OTOS_CALIB, &remainingSamples, 1, lock) != ESP_OK){
-                sensor.setStatus(SensorUtils::SENSOR_ERR_IO);
-                return;
-            }
-        }
-
         uint8_t statusReader{};
 
         // Check the sensor's status
@@ -168,9 +172,32 @@ namespace OpticalSensor {
         if (sensor.writeDeviceRegister(OTOS_RESET, OTOS_RESET_VALUE, lock) != ESP_OK) {
             sensor.setStatus(SensorUtils::SENSOR_ERR_IO);
             return;
-        } 
+        }
 
         ESP_LOGI("OTOS", "%s: calibrated, status=0x%02X", sensor.getName().data(), statusReader);
+    }
+
+    template <std::size_t N>
+    void resetTracking(Sensor<N>& sensor, LockGuard& lock) {
+        // Recalibrate the IMU, then zero the OTOS position, velocity and
+        // acceleration estimates. Mounting offsets and other settings are kept.
+        if (!calibrateImu(sensor, lock)) {
+            return;
+        }
+
+        const esp_err_t status = sensor.writeDeviceRegister(OTOS_RESET, OTOS_RESET_VALUE, lock);
+        if (status != ESP_OK) {
+            sensor.setStatus(SensorUtils::SENSOR_ERR_IO);
+            return;
+        }
+
+        // Then set the position registers (X, Y, H at 0x20-0x25) to 0
+        for (uint8_t reg = OTOS_READ_START; reg < OTOS_READ_START + 6; reg++) {
+            if (sensor.writeDeviceRegister(reg, 0x00, lock) != ESP_OK) {
+                sensor.setStatus(SensorUtils::SENSOR_ERR_IO);
+                return;
+            }
+        }
     }
 
     template <std::size_t N>

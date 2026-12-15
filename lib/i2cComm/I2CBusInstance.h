@@ -10,6 +10,30 @@
 #define I2C_INSTANCE_DIRECT_SCL GPIO_NUM_6      // DIRECT BUS SCL
 #define I2C_INSTANCE_DIRECT_SDA GPIO_NUM_5      // DIRECT BUS SDA
 
+// RJ9 PORT = SENSOR ID = MUX CHANNEL
+// ID = mux index * 8 + channel (0x70 ch N = N, 0x71 ch N = 8 + N).
+// PORT number = board silkscreen (assumed netlist PORT + 1; confirm on the board).
+// Source: board netlist (ARC-I2C-Debug debug_config.h).
+// 0x70 MUX
+#define I2C_RJ9_PORT_1          0   // J4
+#define I2C_RJ9_PORT_2          1   // J6
+#define I2C_RJ9_PORT_3          2   // J8
+#define I2C_RJ9_PORT_9          5   // J9
+#define I2C_RJ9_PORT_8          6   // J7
+#define I2C_RJ9_PORT_7          7   // J5
+// 0x71 MUX
+#define I2C_RJ9_PORT_4          8   // J10
+#define I2C_RJ9_PORT_5          9   // J12
+#define I2C_RJ9_PORT_6          10  // J14
+#define I2C_RJ9_PORT_12         13  // J15
+#define I2C_RJ9_PORT_11         14  // J13
+#define I2C_RJ9_PORT_10         15  // J11
+// ON-BOARD
+#define I2C_ONBOARD_TEMP1       3   // 0x70
+#define I2C_ONBOARD_TEMP2       4   // 0x70
+#define I2C_ONBOARD_TEMP3       11  // 0x71
+#define I2C_ONBOARD_IMU         12  // 0x71
+
 namespace I2CARSENAL {
     inline I2CBus<2>* multiplexerBus = nullptr;
     inline I2CBus<0>* directBus = nullptr;
@@ -94,7 +118,7 @@ namespace I2CARSENAL {
 
         return operatingBus->addSensorToBus(
             sensor.getName(),
-            sensor.getMuxChannelI2C(),
+            sensor.getMuxI2C(),
             sensor.getAddressI2C(),
             lock
         );
