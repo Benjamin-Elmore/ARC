@@ -94,7 +94,7 @@ namespace I2CARSENAL {
 
         return operatingBus->addSensorToBus(
             sensor.getName(),
-            sensor.getMuxI2C(),
+            sensor.getMuxChannelI2C(),
             sensor.getAddressI2C(),
             lock
         );

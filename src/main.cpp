@@ -13,11 +13,8 @@ namespace {
     // IDs 2, 3, 4 stay reserved for the TMP117 temperature sensors.
     constexpr uint8_t OTOS_ADDRESS = 0x17;      // OTOS I2C address (both sensors)
 
-    constexpr uint8_t OPTICAL1_ID = 1;
-    constexpr uint8_t OPTICAL1_MUX_CHANNEL = 1; // 0x70, channel 1
-
-    constexpr uint8_t OPTICAL2_ID = 5;
-    constexpr uint8_t OPTICAL2_MUX_CHANNEL = 6; // 0x70, channel 6
+    constexpr uint8_t OPTICAL1_MUX_CHANNEL = 1; // 0x70, channel 0 (last working wiring, a0cc595)
+    constexpr uint8_t OPTICAL2_MUX_CHANNEL = 7; // 0x70, channel 7 (last working wiring, a0cc595)
 
     template <std::size_t N>
     void logSetup(Sensor<N>& sensor, uint8_t id, uint8_t muxChannel, SensorUtils::sensor_status_t status) {

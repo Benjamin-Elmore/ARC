@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 #include <cstring>
+#include <cstdio>
 
 #include "driver/i2c_master.h"
 #include "driver/gpio.h"
@@ -296,6 +297,10 @@ public:
 
             const esp_err_t status = setMux(i, 0);
             if (status != ESP_OK) {
+                // DEBUG (mux check): a mux that will not take "all channels off"
+                printf("MUX CHECK FAIL: %.*s: disabling mux 0x%02X failed: %s\n",
+                       static_cast<int>(sensorName.size()), sensorName.data(),
+                       static_cast<unsigned>(0x70 + i), esp_err_to_name(status));
                 return status;
             }
         }
@@ -311,6 +316,11 @@ public:
         esp_err_t ret = setMux(targetSensor.muxNumber, controlRegister);
 
         if (ret != ESP_OK){
+            // DEBUG (mux check): the target channel could not be selected
+            printf("MUX CHECK FAIL: %.*s: select mux 0x%02X channel %u failed: %s\n",
+                   static_cast<int>(sensorName.size()), sensorName.data(),
+                   static_cast<unsigned>(0x70 + targetSensor.muxNumber),
+                   static_cast<unsigned>(targetSensor.muxChannel), esp_err_to_name(ret));
             this->_errorStatus = ret;
         } else {
             this->_muxCurrentChannels.at(targetSensor.muxNumber) = targetSensor.muxChannel;

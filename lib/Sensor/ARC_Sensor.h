@@ -67,10 +67,9 @@ class Sensor : public RS485InterfaceSensor {
                 const char* name,                                                               // NAME of the Sensor
                 I2CBus<N>& sensorCommBus,                                                       // BUS CLASS for Sensor
                 uint8_t deviceAddrI2C,                                                          // I2C ADDRESS
-                uint8_t deviceID,                                                               // DEVICE ID
+                uint8_t muxChannel,                                                             // MUX CHANNEL
                 bool printReadings = false,                                                     // PRINT READINGS
                 SensorUtils::SensorConfig sensorType = SensorUtils::SensorConfig::NONE,         // SENSOR PRECONFIG
-                uint8_t muxChannel = SensorUtils::UNUSED_MUX,                                   // MUX CHANNEL
                 uint8_t priority = DEFAULT_PRIORITY,                                            // SENSOR TASK PRIORITY
                 std::initializer_list <LockedFuncCallback> appendedOnSetup = {},                // STARTUP FUNCTIONS
                 std::initializer_list<FunctionCallback> appendedOnLoop = {},                    // LOOP FUNCTIONS
@@ -83,10 +82,8 @@ class Sensor : public RS485InterfaceSensor {
             )
             : _name(name == nullptr ? "" : name),
               _outputReadings(printReadings),
-              _sensorID(deviceID),
               _devAddrI2C(deviceAddrI2C),
               _sensorCommBusI2C(sensorCommBus),
-              _muxChannel(muxChannel),
               _priority(priority)
         {
 
@@ -281,16 +278,27 @@ class Sensor : public RS485InterfaceSensor {
 
         SensorUtils::sensor_status_t runTypeSetup(LockGuard& lock) {
             const esp_err_t muxStatus = _sensorCommBusI2C.selectMuxChannel(getName(), lock);
+            // DEBUG (mux check): result of selecting this sensor's mux channel before setup
+            printf("MUX CHECK: %s (ID %u) mux 0x%02X channel %u select: %s\n",
+                   _name.c_str(), static_cast<unsigned>(_sensorID),
+                   static_cast<unsigned>(0x70 + _muxChannel / 8),
+                   static_cast<unsigned>(_muxChannel % 8), esp_err_to_name(muxStatus));
             if (muxStatus != ESP_OK) {
                 _status = SensorUtils::SENSOR_ERR_IO;
 
                 return _status;
             }
 
+            // DEBUG: setup time (OTOS calibration) runs before ARC can reply
+            const int64_t setupStartUs = esp_timer_get_time();
             for (const LockedFuncCallback function : _setupFuncs) {
                 // Execute the setup functions
                 function(*this, lock);
             }
+            printf("SETUP CHECK: %s (ID %u) type setup took %lld ms, status %s\n",
+                   _name.c_str(), static_cast<unsigned>(_sensorID),
+                   static_cast<long long>((esp_timer_get_time() - setupStartUs) / 1000),
+                   SensorUtils::sensor_status_str(_status.load()));
 
             return _status;
         }
@@ -512,9 +520,7 @@ class Sensor : public RS485InterfaceSensor {
 
         std::string_view getName() override { return this->_name; }
 
-        uint8_t getMuxI2C() { return this->_muxChannel; }
-
-        uint8_t getID() override { return this->_sensorID; }
+        uint8_t getMuxChannelI2C() { return this->_muxChannel; }
 
         SensorUtils::SensorConfig getSensorType() { return this->_type; }
 
