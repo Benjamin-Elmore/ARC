@@ -23,12 +23,17 @@ namespace SensorTypeConfig {
                 // NO SETUP
                 TemperatureSensor::addTemperatureOffsets(sensor);           // Offsets
                 sensor.setReadFunction(TemperatureSensor::readTemperature); // Read Function
+                sensor.setToRegisterFunction(TemperatureSensor::toRegister);     // deg C -> counts
+                sensor.setFromRegisterFunction(TemperatureSensor::fromRegister); // counts -> deg C
                 break;
 
             case SensorUtils::SensorConfig::OPTICAL:
                 OpticalSensor::addOpticalOffsets(sensor);               // Offsets
                 sensor.appendSetupFunc(OpticalSensor::setupOptical);    // Setup Function
                 sensor.setReadFunction(OpticalSensor::readOptical);     // Read Function
+                sensor.setResetFunction(OpticalSensor::resetTracking);
+                sensor.setToRegisterFunction(OpticalSensor::toRegister);
+                sensor.setFromRegisterFunction(OpticalSensor::fromRegister);
                 break;
 
             case SensorUtils::SensorConfig::NONE:

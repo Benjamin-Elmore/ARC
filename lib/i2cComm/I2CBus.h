@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 #include <cstring>
+#include <cstdio>
 
 #include "driver/i2c_master.h"
 #include "driver/gpio.h"
@@ -168,9 +169,11 @@ public:
             return;
         }
 
+        LockGuard lock(this->getMutex());
+
         // resetMuxes() needs both the configured GPIO and the bus mutex.
         if (N > 0 && _gpioReset != GPIO_NUM_NC) {
-            if (!this->confirmStatus(this->resetMuxes(), "setupI2CBus: reset muxes")) {
+            if (!this->confirmStatus(this->resetMuxes(lock), "setupI2CBus: reset muxes")) {
                 return;
             }
         }
@@ -296,6 +299,10 @@ public:
 
             const esp_err_t status = setMux(i, 0);
             if (status != ESP_OK) {
+                // DEBUG (mux check): a mux that will not take "all channels off"
+                printf("MUX CHECK FAIL: %.*s: disabling mux 0x%02X failed: %s\n",
+                       static_cast<int>(sensorName.size()), sensorName.data(),
+                       static_cast<unsigned>(0x70 + i), esp_err_to_name(status));
                 return status;
             }
         }
@@ -311,6 +318,11 @@ public:
         esp_err_t ret = setMux(targetSensor.muxNumber, controlRegister);
 
         if (ret != ESP_OK){
+            // DEBUG (mux check): the target channel could not be selected
+            printf("MUX CHECK FAIL: %.*s: select mux 0x%02X channel %u failed: %s\n",
+                   static_cast<int>(sensorName.size()), sensorName.data(),
+                   static_cast<unsigned>(0x70 + targetSensor.muxNumber),
+                   static_cast<unsigned>(targetSensor.muxChannel), esp_err_to_name(ret));
             this->_errorStatus = ret;
         } else {
             this->_muxCurrentChannels.at(targetSensor.muxNumber) = targetSensor.muxChannel;
@@ -320,13 +332,12 @@ public:
         return ret;
     }
 
-    esp_err_t resetMuxes() {
+    esp_err_t resetMuxes(LockGuard& lock) {
         if (N == 0 || _gpioReset == GPIO_NUM_NC) {
             confirmStatus(ESP_ERR_INVALID_ARG, "resetMuxes: no mux or RESET GPIO");
             return ESP_ERR_INVALID_ARG;
         }
 
-        LockGuard lock (this->_busMutex);
         if (lock.isMutexLocked()){
             if (!this->confirmStatus(gpio_set_level(_gpioReset, 0), "resetMuxes: set RESET low")) {
                 return _errorStatus;
@@ -355,6 +366,11 @@ public:
                     location,
                     esp_err_to_name(status)
             );
+
+            if (status == ESP_ERR_TIMEOUT || status == ESP_ERR_INVALID_STATE) {
+                // Run a full bus reset with bad data collection
+                i2c_master_bus_reset(this->_busHandle);
+            }
 
             if (this->_errorStatus == ESP_OK) {
                 this->_errorStatus = status;

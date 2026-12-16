@@ -290,13 +290,30 @@ private:
             this->calculateSensorIDs();
         }
 
+        // DEBUG (reply check): what was asked for
+        printf("REPLY CHECK: request 0x%02X (type 0x%02X)%s, body %u, IDs",
+               static_cast<unsigned>(_packet[0]), static_cast<unsigned>(type),
+               failed ? " as FAILED read" : "", static_cast<unsigned>(_packetLength));
+        for (const uint8_t id : _sensorIDS) {
+            if (id != 0) { printf(" %u", static_cast<unsigned>(id)); }
+        }
+        printf("\n");
+
         uint8_t packet[DEFAULT_MAX_PAYLOAD]{};
         const size_t packetSize = sendPkt(packet, type, failed);
+        // DEBUG (reply check): time from the last received byte to the reply,
+        // which includes any sensor setup or offset writes done for this request
+        const long long handledMs = static_cast<long long>((esp_timer_get_time() - _receivedTime) / 1000);
         if (packetSize == 0) {
+            printf("REPLY CHECK: NO REPLY built for type 0x%02X after %lld ms (parse failed)\n",
+                   static_cast<unsigned>(type), handledMs);
             return false;
         }
 
         const int bytesWritten = uart_write_bytes(RS485_COMM_UART, packet, packetSize);
+        printf("REPLY CHECK: sent 0x%02X, %d/%u bytes, %lld ms after request\n",
+               static_cast<unsigned>(packet[0]), bytesWritten,
+               static_cast<unsigned>(packetSize), handledMs);
         if (bytesWritten != static_cast<int>(packetSize)) {
             _status = ESP_ERR_INVALID_STATE;
             return false;
@@ -532,6 +549,17 @@ private:
                     using PacketType = RS485Utils::PacketType;
 
                     bool successful = false;
+
+                    // DEBUG (reply check): line went idle; is the packet complete?
+                    if (!_validPacket) {
+                        printf("REPLY CHECK: line idle with NO valid packet: header 0x%02X, "
+                               "%u/%u bytes, parse state %d%s, replying with a failure\n",
+                               static_cast<unsigned>(_packet[0]),
+                               static_cast<unsigned>(_currentPacketIndex),
+                               static_cast<unsigned>(_frameSize),
+                               static_cast<int>(_currentPacketState),
+                               _discardUntilIdle ? " (bad header/length/marker/checksum)" : " (incomplete)");
+                    }
 
                     if (_validPacket) {
                         // Generic response for a valid packet,

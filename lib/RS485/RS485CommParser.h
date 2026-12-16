@@ -69,10 +69,14 @@ inline bool RS485Comm::parseResetContinue() {
         const size_t base = INDEX_SENSOR_DATA + 6 * i;
 
         if (this->_registryMap.contains(_sensorIDS[i])) {
+
+            RS485InterfaceSensor* sensor = this->_registryMap.at(_sensorIDS[i]);
+
             Vec3<uint16_t> values{
-                RS485Utils::convertU16InArr(_packet, base),
-                RS485Utils::convertU16InArr(_packet, base + 2),
-                RS485Utils::convertU16InArr(_packet, base + 4)
+                // float16 offsets -> this sensor type's register counts
+                sensor->toRegister(RS485Utils::convertU16InArr(_packet, base),     0),
+                sensor->toRegister(RS485Utils::convertU16InArr(_packet, base + 2), 1),
+                sensor->toRegister(RS485Utils::convertU16InArr(_packet, base + 4), 2)
             };
 
             // Set the pending offsets within the array
@@ -101,10 +105,14 @@ inline bool RS485Comm::parseResetEnd() {
 
         const size_t base = INDEX_SENSOR_DATA + 6 * i;
         if (this->_registryMap.contains(_sensorIDS[i])) {
+
+            RS485InterfaceSensor* sensor = this->_registryMap.at(_sensorIDS[i]);
+
             Vec3<uint16_t> values{
-                RS485Utils::convertU16InArr(_packet, base),
-                RS485Utils::convertU16InArr(_packet, base + 2),
-                RS485Utils::convertU16InArr(_packet, base + 4)
+                // float16 offsets -> this sensor type's register counts
+                sensor->toRegister(RS485Utils::convertU16InArr(_packet, base),     0),
+                sensor->toRegister(RS485Utils::convertU16InArr(_packet, base + 2), 1),
+                sensor->toRegister(RS485Utils::convertU16InArr(_packet, base + 4), 2)
             };
 
             if (_currentOffsetSection >= MAX_OFFSET_VECTOR_COUNT) {
@@ -125,13 +133,19 @@ inline bool RS485Comm::parseResetEnd() {
 
             // We have reached the end of the offsets for this sensor, give it over to
             // the sensor
+
             const esp_err_t writeStatus = this->_registryMap.at(_sensorIDS[i])->setOffsets(offsetSet);
             if (writeStatus != ESP_OK) {
-                printf("Offset write failed: sensor ID %u: %s\n", _sensorIDS[i], esp_err_to_name(writeStatus));
-                return false;
+                // One unplugged or faulty sensor must not fail the reset for the
+                // others. Its reads report 0xFFFF, which is how the V5 sees it.
+                printf("Offset write failed: sensor ID %u: %s (continuing)\n", _sensorIDS[i], esp_err_to_name(writeStatus));
+                continue;
             }
             printf("Offsets applied on I2C bus: sensor ID %u, first value 0x%04X\n",
                    _sensorIDS[i], values.x);
+
+            // Reset the optical sensor, since offsets have now been applied
+            _registryMap.at(_sensorIDS[i])->reset();
         }
     }
 

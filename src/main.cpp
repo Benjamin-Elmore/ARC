@@ -14,10 +14,10 @@ namespace {
     constexpr uint8_t OTOS_ADDRESS = 0x17;      // OTOS I2C address (both sensors)
 
     constexpr uint8_t OPTICAL1_ID = 1;
-    constexpr uint8_t OPTICAL1_MUX_CHANNEL = 0; // 0x70, channel 0
+    constexpr uint8_t OPTICAL1_MUX_CHANNEL = 1; // 0x70, channel 1
 
     constexpr uint8_t OPTICAL2_ID = 5;
-    constexpr uint8_t OPTICAL2_MUX_CHANNEL = 7; // 0x70, channel 7
+    constexpr uint8_t OPTICAL2_MUX_CHANNEL = 6; // 0x70, channel 6
 
     template <std::size_t N>
     void logSetup(Sensor<N>& sensor, uint8_t id, uint8_t muxChannel, SensorUtils::sensor_status_t status) {
@@ -28,8 +28,7 @@ namespace {
 
     // Print one optical's latest reading. This is the same data ARC puts in its
     // read replies (0x82). "valid=no" is what the V5 shows as "no valid reading".
-    // Raw OTOS registers are signed 16-bit: 10000/32768 mm per count for X/Y,
-    // 180/32768 deg per count for H.
+    // Readings are stored as float16: X/Y in mm, H in rad.
     template <std::size_t N>
     void printOptical(Sensor<N>& sensor, uint8_t id) {
         Vec3<uint16_t> reading{};
@@ -38,10 +37,10 @@ namespace {
         const char* sensorStatus = SensorUtils::sensor_status_str(sensor.getStatus());
 
         if (valid) {
-            const double x = static_cast<int16_t>(reading.x) * (10000.0 / 32768.0);
-            const double y = static_cast<int16_t>(reading.y) * (10000.0 / 32768.0);
-            const double h = static_cast<int16_t>(reading.z) * (180.0 / 32768.0);
-            printf("OPTICAL ID %u type %u status %s valid=yes | X %.1f mm Y %.1f mm H %.2f deg | raw %04X %04X %04X\n",
+            const double x = Float16::toFloat(reading.x);
+            const double y = Float16::toFloat(reading.y);
+            const double h = Float16::toFloat(reading.z) * (180.0 / 3.14159265);
+            printf("OPTICAL ID %u type %u status %s valid=yes | X %.1f mm Y %.1f mm H %.2f deg | f16 %04X %04X %04X\n",
                    id, type, sensorStatus, x, y, h, reading.x, reading.y, reading.z);
         } else {
             printf("OPTICAL ID %u type %u status %s valid=no | no reading stored (read not run yet or last I2C read failed)\n",
